@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"io"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -248,7 +249,9 @@ func TestWriteType0Font_RuneOnlyUnchanged(t *testing.T) {
 	}
 	type0 := sink.objs[fontRef.Number].(pdf.Dict)
 	cmap := sink.stream(t, type0[pdf.Name("ToUnicode")])
-	if want := string(font.GenerateToUnicodeCMap(ttf.RuneToGID())); cmap != want {
+	// Compare as line sets: the order of lines for runes sharing a glyph
+	// is not fixed in the rune-only output.
+	if want := string(font.GenerateToUnicodeCMap(ttf.RuneToGID())); !sameLines(cmap, want) {
 		t.Errorf("ToUnicode changed for rune-only text:\n%s\nwant\n%s", cmap, want)
 	}
 	if !strings.Contains(cmap, "<0002> <0020>") || !strings.Contains(cmap, "<0002> <00A0>") {
@@ -260,4 +263,12 @@ func TestWriteType0Font_RuneOnlyUnchanged(t *testing.T) {
 	if got := cid[pdf.Name("W")]; !reflect.DeepEqual(got, wantW) {
 		t.Errorf("W = %v, want rune-only %v", got, wantW)
 	}
+}
+
+// sameLines reports whether a and b hold the same lines, in any order.
+func sameLines(a, b string) bool {
+	la, lb := strings.Split(a, "\n"), strings.Split(b, "\n")
+	sort.Strings(la)
+	sort.Strings(lb)
+	return reflect.DeepEqual(la, lb)
 }
