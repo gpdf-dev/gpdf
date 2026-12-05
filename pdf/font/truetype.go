@@ -137,6 +137,9 @@ type TrueTypeFont struct {
 	hmtxTbl    hmtxTable
 	numGlyphs  int
 	usedRunes  map[rune]bool
+	// usedGlyphs holds glyphs drawn by glyph ID (shaped text, see
+	// internal/fontglyph), with the source text each one stands for.
+	usedGlyphs map[uint16]string
 }
 
 // ParseTrueType parses a TrueType font file from the given data.
@@ -665,6 +668,17 @@ func (ttf *TrueTypeFont) Subset(runes []rune) ([]byte, error) {
 			seen[gid] = true
 		}
 	}
+	// Glyphs drawn by ID (shaped text) may have no rune of their own,
+	// e.g. ligatures and contextual forms. Keep them in the subset too.
+	shaped := make([]uint16, 0, len(ttf.usedGlyphs))
+	for gid := range ttf.usedGlyphs {
+		if !seen[gid] && int(gid) < ttf.numGlyphs {
+			shaped = append(shaped, gid)
+			seen[gid] = true
+		}
+	}
+	sort.Slice(shaped, func(i, j int) bool { return shaped[i] < shaped[j] })
+	glyphIDs = append(glyphIDs, shaped...)
 
 	return subsetTrueType(ttf.data, glyphIDs, cmapping)
 }
