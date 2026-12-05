@@ -11,6 +11,7 @@ import (
 
 	"github.com/gpdf-dev/gpdf/document"
 	"github.com/gpdf-dev/gpdf/document/layout"
+	"github.com/gpdf-dev/gpdf/internal/fontglyph"
 	"github.com/gpdf-dev/gpdf/pdf"
 	"github.com/gpdf-dev/gpdf/pdf/font"
 )
@@ -849,9 +850,17 @@ func writeType0Font(sink objectSink, family string, fontRef pdf.ObjectRef, ttf *
 		return err
 	}
 
-	// Build widths and write CIDFont + ToUnicode + Type0.
+	// Build widths and write CIDFont + ToUnicode + Type0. Glyphs drawn by
+	// glyph ID (shaped text) only exist when a shaper was used; without
+	// them the output is exactly the rune-based one.
 	runeToGID := ttf.RuneToGID()
-	wArray := buildGlyphWidthArray(ttf, runeToGID, metrics.UnitsPerEm)
+	usedGlyphs := fontglyph.Used(ttf)
+	var wArray pdf.Array
+	if len(usedGlyphs) == 0 {
+		wArray = buildGlyphWidthArray(ttf, runeToGID, metrics.UnitsPerEm)
+	} else {
+		wArray = buildMergedGlyphWidthArray(ttf, runeToGID, usedGlyphs, metrics.UnitsPerEm)
+	}
 
 	dw := 1000
 	if spaceW, ok := ttf.GlyphWidth(' '); ok {
@@ -863,7 +872,7 @@ func writeType0Font(sink objectSink, family string, fontRef pdf.ObjectRef, ttf *
 		return err
 	}
 
-	toUnicodeRef, err := writeToUnicodeCMap(sink, runeToGID)
+	toUnicodeRef, err := writeToUnicodeCMap(sink, runeToGID, usedGlyphs)
 	if err != nil {
 		return err
 	}
@@ -932,6 +941,35 @@ func buildGlyphWidthArray(ttf *font.TrueTypeFont, runeToGID map[rune]uint16, uni
 		}
 		gidWidths = append(gidWidths, gidWidth{gid: gid, width: w * 1000 / unitsPerEm})
 	}
+	return packGlyphWidths(gidWidths)
+}
+
+// buildMergedGlyphWidthArray is like buildGlyphWidthArray but also covers
+// glyphs drawn by glyph ID, and lists each glyph once.
+func buildMergedGlyphWidthArray(ttf *font.TrueTypeFont, runeToGID map[rune]uint16, usedGlyphs map[uint16]string, unitsPerEm int) pdf.Array {
+	seen := make(map[uint16]bool, len(runeToGID)+len(usedGlyphs))
+	gidWidths := make([]gidWidth, 0, len(runeToGID)+len(usedGlyphs))
+	add := func(gid uint16, w int, ok bool) {
+		if !ok || seen[gid] {
+			return
+		}
+		seen[gid] = true
+		gidWidths = append(gidWidths, gidWidth{gid: gid, width: w * 1000 / unitsPerEm})
+	}
+	for r, gid := range runeToGID {
+		w, ok := ttf.GlyphWidth(r)
+		add(gid, w, ok)
+	}
+	for gid := range usedGlyphs {
+		w, ok := fontglyph.Advance(ttf, gid)
+		add(gid, w, ok)
+	}
+	return packGlyphWidths(gidWidths)
+}
+
+// packGlyphWidths sorts glyph widths by glyph ID and packs consecutive
+// glyph IDs into the CIDFont /W array form: start [w1 w2 ...].
+func packGlyphWidths(gidWidths []gidWidth) pdf.Array {
 	sort.Slice(gidWidths, func(i, j int) bool {
 		return gidWidths[i].gid < gidWidths[j].gid
 	})
@@ -972,8 +1010,16 @@ func writeCIDFont(sink objectSink, family string, descRef pdf.ObjectRef, dw int,
 	return cidFontRef, sink.WriteObject(cidFontRef, cidFontDict)
 }
 
-func writeToUnicodeCMap(sink objectSink, runeToGID map[rune]uint16) (pdf.ObjectRef, error) {
-	data := font.GenerateToUnicodeCMap(runeToGID)
+// writeToUnicodeCMap writes the ToUnicode map for text drawn by rune
+// (runeToGID) and for glyphs drawn by glyph ID (usedGlyphs). Without the
+// latter it is the rune-only map gpdf has always written.
+func writeToUnicodeCMap(sink objectSink, runeToGID map[rune]uint16, usedGlyphs map[uint16]string) (pdf.ObjectRef, error) {
+	var data []byte
+	if len(usedGlyphs) == 0 {
+		data = font.GenerateToUnicodeCMap(runeToGID)
+	} else {
+		data = fontglyph.ToUnicodeCMap(toUnicodeText(runeToGID, usedGlyphs))
+	}
 	return writeCompressedStream(sink, data, pdf.Dict{})
 }
 

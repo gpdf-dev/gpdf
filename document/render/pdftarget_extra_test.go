@@ -643,7 +643,7 @@ func TestWriteToUnicodeCMap(t *testing.T) {
 		'B': 2,
 		'C': 3,
 	}
-	ref, err := writeToUnicodeCMap(w, runeToGID)
+	ref, err := writeToUnicodeCMap(w, runeToGID, nil)
 	if err != nil {
 		t.Fatalf("writeToUnicodeCMap error: %v", err)
 	}
@@ -656,7 +656,7 @@ func TestWriteToUnicodeCMap_Empty(t *testing.T) {
 	var buf bytes.Buffer
 	w := pdf.NewWriter(&buf)
 
-	ref, err := writeToUnicodeCMap(w, map[rune]uint16{})
+	ref, err := writeToUnicodeCMap(w, map[rune]uint16{}, nil)
 	if err != nil {
 		t.Fatalf("writeToUnicodeCMap error: %v", err)
 	}
