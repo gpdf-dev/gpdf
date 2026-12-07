@@ -77,6 +77,8 @@ type OverlayRenderer struct {
 	alpha      float64           // constant alpha currently in effect
 	bgSuppress *pdf.Color        // inherited background children must not repaint
 	annots     []pdf.Dict        // collected link annotations
+
+	fallbacks []string // fallback font families, see SetFallbackFonts
 }
 
 // NewOverlayRenderer creates a renderer that captures overlay content.
@@ -96,6 +98,13 @@ func NewOverlayRenderer(pageWidth, pageHeight float64, fonts map[string]*font.Tr
 		gsDicts:      make(pdf.Dict),
 		alpha:        1,
 	}
+}
+
+// SetFallbackFonts sets the registered font families used, in order, for
+// characters the requested font has no glyph for (see
+// [PDFRenderer.SetFallbackFonts]).
+func (r *OverlayRenderer) SetFallbackFonts(families []string) {
+	r.fallbacks = append([]string(nil), families...)
 }
 
 // RenderOverlay renders the given placed nodes and returns the result.
@@ -252,6 +261,20 @@ func (r *OverlayRenderer) renderText(text string, pos document.Point, style docu
 	}
 
 	fontName, ttf := r.resolveTextFont(style)
+	if len(r.fallbacks) > 0 {
+		if runs := splitFallbackRuns(text, fontName, r.fallbacks, r.fonts, fontSize, style); runs != nil {
+			for _, run := range runs {
+				p := document.Point{X: pos.X + run.x, Y: pos.Y}
+				r.renderTextRun(run.text, p, style, fontSize, run.key, r.fonts[run.key])
+			}
+			return
+		}
+	}
+	r.renderTextRun(text, pos, style, fontSize, fontName, ttf)
+}
+
+// renderTextRun draws text in a single font; ttf is nil for a standard font.
+func (r *OverlayRenderer) renderTextRun(text string, pos document.Point, style document.Style, fontSize float64, fontName string, ttf *font.TrueTypeFont) {
 	resName := r.ensureFont(fontName)
 
 	pdfY := r.pageHeight - pos.Y - fontSize
@@ -497,6 +520,9 @@ func RenderOverlayContent(
 
 	// Render the first page's content.
 	renderer := NewOverlayRenderer(pageSize.Width, pageSize.Height, fonts, fontDataMap)
+	if p, ok := fontResolver.(fallbackFontsProvider); ok {
+		renderer.SetFallbackFonts(p.FallbackFonts())
+	}
 	return renderer.RenderOverlay(layouts[0].Children)
 }
 
