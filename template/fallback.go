@@ -2,6 +2,7 @@ package template
 
 import (
 	"github.com/gpdf-dev/gpdf/internal/fontfallback"
+	"github.com/gpdf-dev/gpdf/internal/linebreak"
 	"github.com/gpdf-dev/gpdf/pdf/font"
 )
 
@@ -20,8 +21,11 @@ import (
 // font itself has no bold face) the base family is used, with bold and
 // italic simulated.
 //
-// Without this option, a character missing from the font is drawn as the
-// font's missing glyph, as before.
+// A combining mark, ZWJ/ZWNJ, variation selector or emoji modifier, and a
+// space, stays in the font of the character before it when that font has
+// it, so that a cluster is never split across fonts. A character no font
+// has is drawn as the requested font's missing glyph, as without this
+// option.
 func WithFallbackFonts(families ...string) Option {
 	return func(c *Config) {
 		c.fallbackFonts = append([]string(nil), families...)
@@ -89,73 +93,57 @@ func (r *builtinFontResolver) metricsFont(key string) font.Font {
 	return nil
 }
 
-// fallbackFont presents a chain of fonts as one [font.Font] for
-// measurement and line breaking: each character takes its width from the
-// first font that has a glyph for it. Widths are expressed in a common
-// units-per-em (the least common multiple of the chain's), so they are
-// exact for every font.
+// fallbackFont measures and wraps text drawn with a chain of fonts: the
+// requested font followed by its fallbacks. Each character is measured
+// with the font that draws it, chosen as the renderer chooses it
+// ([fontfallback.Pick]), so layout and drawing agree.
 type fallbackFont struct {
 	chain []font.Font
-	upem  int   // common units per em
-	scale []int // per font: upem / font's units per em
 }
 
 func newFallbackFont(chain []font.Font) *fallbackFont {
-	upem := 1
-	for _, f := range chain {
-		if u := f.Metrics().UnitsPerEm; u > 0 {
-			upem = lcm(upem, u)
-		}
-	}
-	scale := make([]int, len(chain))
-	for i, f := range chain {
-		if u := f.Metrics().UnitsPerEm; u > 0 {
-			scale[i] = upem / u
-		}
-	}
-	return &fallbackFont{chain: chain, upem: upem, scale: scale}
+	return &fallbackFont{chain: chain}
 }
 
-// Name returns the name of the primary font.
-func (f *fallbackFont) Name() string { return f.chain[0].Name() }
-
-// Metrics returns the primary font's metrics in the common units per em.
-func (f *fallbackFont) Metrics() font.Metrics {
-	m := f.chain[0].Metrics()
-	m.UnitsPerEm = f.upem
-	return m
+func (f *fallbackFont) covers(i int, r rune) bool {
+	return fontfallback.Covers(f.chain[i], r)
 }
 
-// GlyphWidth returns the width of r from the first font that has it, in
-// the common units per em. When no font has r, it returns what the
-// primary font returns, as without fallback.
-func (f *fallbackFont) GlyphWidth(r rune) (int, bool) {
-	for i, c := range f.chain {
-		if f.scale[i] == 0 || !fontfallback.Covers(c, r) {
-			continue
-		}
-		if w, ok := c.GlyphWidth(r); ok {
-			return w * f.scale[i], true
-		}
+// measure returns the width of text in points at size.
+func (f *fallbackFont) measure(text string, size float64) float64 {
+	var w float64
+	for _, run := range fontfallback.Split(text, len(f.chain), f.covers) {
+		w += font.MeasureString(f.chain[run.Font], run.Text, size)
 	}
-	w, ok := f.chain[0].GlyphWidth(r)
-	return w * f.scale[0], ok
+	return w
 }
 
-// Encode is not used for measurement; it encodes with the primary font.
-func (f *fallbackFont) Encode(text string) []byte { return f.chain[0].Encode(text) }
-
-// Subset is not used for measurement; it subsets the primary font.
-func (f *fallbackFont) Subset(runes []rune) ([]byte, error) { return f.chain[0].Subset(runes) }
-
-func gcd(a, b int) int {
-	for b != 0 {
-		a, b = b, a%b
+// lineBreak splits text into lines no wider than maxWidth, with the rules
+// of [font.LineBreak].
+func (f *fallbackFont) lineBreak(text string, size, maxWidth float64) []string {
+	runes := []rune(text)
+	widths := make([]float64, len(runes))
+	prev := -1
+	for i, r := range runes {
+		prev = fontfallback.Pick(r, prev, len(f.chain), f.covers)
+		widths[i] = runeWidth(f.chain[prev], r, size)
 	}
-	return a
+	return linebreak.Break(runes, func(i int) float64 { return widths[i] }, maxWidth)
 }
 
-func lcm(a, b int) int { return a / gcd(a, b) * b }
+// runeWidth returns the width of r in f at size as [font.MeasureString]
+// measures it: a character f lacks takes the width of a space.
+func runeWidth(f font.Font, r rune, size float64) float64 {
+	upem := f.Metrics().UnitsPerEm
+	if upem == 0 {
+		return 0
+	}
+	w, ok := f.GlyphWidth(r)
+	if !ok {
+		w, _ = f.GlyphWidth(' ')
+	}
+	return float64(w) * size / float64(upem)
+}
 
 // FallbackFonts returns the configured fallback font families. The overlay
 // renderer reads it so that it draws with the fonts layout measured with.

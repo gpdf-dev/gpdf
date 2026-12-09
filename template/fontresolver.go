@@ -112,7 +112,7 @@ func buildFontVariantID(family string, bold, italic bool) string {
 // MeasureString measures the width of text at the given font size.
 func (r *builtinFontResolver) MeasureString(f layout.ResolvedFont, text string, size float64) float64 {
 	if ff := r.fallbackFont(f.ID); ff != nil {
-		return font.MeasureString(ff, text, size)
+		return ff.measure(text, size)
 	}
 	if ttf, ok := r.fonts[f.ID]; ok {
 		return font.MeasureString(ttf, text, size)
@@ -128,7 +128,7 @@ func (r *builtinFontResolver) MeasureString(f layout.ResolvedFont, text string, 
 // LineBreak splits text into lines fitting within maxWidth.
 func (r *builtinFontResolver) LineBreak(f layout.ResolvedFont, text string, size float64, maxWidth float64) []string {
 	if ff := r.fallbackFont(f.ID); ff != nil {
-		return font.LineBreak(ff, text, size, maxWidth)
+		return ff.lineBreak(text, size, maxWidth)
 	}
 	if ttf, ok := r.fonts[f.ID]; ok {
 		return font.LineBreak(ttf, text, size, maxWidth)

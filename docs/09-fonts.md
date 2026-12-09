@@ -74,6 +74,7 @@ The same option works with `FromJSON`, `FromTemplate` and `OpenExisting` (overla
 - The requested font can be a registered TrueType font or a standard font such as Helvetica. Fallback families must be registered with `WithFont`.
 - Text is measured and wrapped with the fonts it is drawn with, so alignment and line breaks stay correct.
 - A fallback is used in the same face as the requested font: bold text in `"Roboto-Bold"` falls back to `"NotoSansJP-Bold"` when registered. Otherwise the base family is used with bold/italic simulated.
+- Clusters are never split across fonts: a combining mark, ZWJ/ZWNJ, variation selector or emoji modifier stays in the font of the character before it when that font has it. Spaces do the same, so a space between two Japanese words stays in the Japanese font.
 - A character no font has is drawn as the requested font's missing glyph, as without fallback.
 
 ## Font Subsetting

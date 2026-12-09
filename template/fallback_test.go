@@ -108,9 +108,6 @@ func TestFallback_VariantAndCache(t *testing.T) {
 	if r.fallbackFont("Unknown") != nil {
 		t.Error("an unknown primary font gets no fallback")
 	}
-	if ff := r.fallbackFont("Latin"); ff.Metrics().UnitsPerEm != 256000 {
-		t.Errorf("common units per em = %d, want lcm(1000, 2048) = 256000", ff.Metrics().UnitsPerEm)
-	}
 }
 
 func TestFallback_NoneApplies(t *testing.T) {
@@ -126,21 +123,28 @@ func TestFallback_NoneApplies(t *testing.T) {
 	}
 }
 
-func TestFallbackFont_Delegates(t *testing.T) {
-	fonts := parseFonts(t, map[string][]byte{"Latin": latinFont, "JP": jpFont})
-	ff := newFallbackFont([]font.Font{fonts["Latin"], fonts["JP"]})
-	if ff.Name() != fonts["Latin"].Name() {
-		t.Errorf("Name = %q", ff.Name())
+// A space after a fallback character stays in the fallback font, as the
+// renderer draws it, and is measured and wrapped with that font's width.
+func TestFallback_SpaceKeepsFont(t *testing.T) {
+	// "JPS" has 日, 本 and a half-em space; Latin's space is a quarter em.
+	jps := testfont.BuildUPEM(4, []uint16{0, 2048, 2048, 1024}, map[rune]uint16{'日': 1, '本': 2, ' ': 3}, 2048)
+	fonts := parseFonts(t, map[string][]byte{"Latin": latinFont, "JPS": jps})
+	r := newBuiltinFontResolver(fonts)
+	r.fallbacks = []string{"JPS"}
+	f := r.Resolve("Latin", document.WeightNormal, false)
+
+	if got, want := r.MeasureString(f, "日 本", 1000), 2500.0; !almostEqual(got, want) {
+		t.Errorf("MeasureString = %v, want %v (JPS space)", got, want)
 	}
-	if got := ff.Encode("A"); !bytes.Equal(got, fonts["Latin"].Encode("A")) {
-		t.Errorf("Encode = %x", got)
+	if got, want := r.MeasureString(f, "A 日", 1000), 1850.0; !almostEqual(got, want) {
+		t.Errorf("MeasureString = %v, want %v (Latin space after A)", got, want)
 	}
-	if _, err := ff.Subset([]rune{'A'}); err != nil {
-		t.Errorf("Subset: %v", err)
+	// 2500 does not fit in 2400; with Latin's space (2250) it would.
+	if got, want := r.LineBreak(f, "日 本", 1000, 2400), []string{"日", "本"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("LineBreak = %q, want %q", got, want)
 	}
-	want, wantOK := fonts["Latin"].GlyphWidth('é')
-	if got, ok := ff.GlyphWidth('é'); got != want*256 || ok != wantOK {
-		t.Errorf("GlyphWidth of a character no font has = (%d, %v), want the primary's (%d, %v)", got, ok, want*256, wantOK)
+	if got := r.LineBreak(f, "", 1000, 2400); !reflect.DeepEqual(got, []string{""}) {
+		t.Errorf("LineBreak(\"\") = %q", got)
 	}
 }
 

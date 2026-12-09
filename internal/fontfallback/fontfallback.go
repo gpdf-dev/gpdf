@@ -7,6 +7,7 @@ package fontfallback
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/gpdf-dev/gpdf/pdf/font"
 )
@@ -74,15 +75,14 @@ type Run struct {
 	Text string
 }
 
-// Split splits text into runs, each drawn with the first font of the chain
-// that covers its characters. covers reports whether font i of the n fonts
-// in the chain has a glyph for r. Characters no font covers stay with the
-// primary font, which draws them as it does without fallback.
+// Split splits text into runs, each drawn with one font of the chain, as
+// chosen by [Pick]. covers reports whether font i of the n fonts in the
+// chain has a glyph for r.
 func Split(text string, n int, covers func(i int, r rune) bool) []Run {
 	var runs []Run
 	start, current := 0, -1
 	for i, r := range text {
-		f := pick(r, n, covers)
+		f := Pick(r, current, n, covers)
 		if f != current {
 			if current >= 0 {
 				runs = append(runs, Run{Font: current, Text: text[start:i]})
@@ -96,11 +96,40 @@ func Split(text string, n int, covers func(i int, r rune) bool) []Run {
 	return runs
 }
 
-func pick(r rune, n int, covers func(i int, r rune) bool) int {
+// Pick returns the font that draws r, given the font prev that drew the
+// character before it (-1 at the start of the text):
+//
+//   - A character that belongs with the one before it (a combining mark,
+//     ZWJ/ZWNJ, a variation selector or an emoji modifier) and a space
+//     keep prev when prev has them, so that a cluster is never split
+//     across fonts and spaces do not start runs of their own.
+//   - Otherwise the first font of the chain that has r.
+//   - A character no font has stays with the primary font (0), which draws
+//     it as it does without fallback.
+func Pick(r rune, prev, n int, covers func(i int, r rune) bool) int {
+	if prev >= 0 && keepsFont(r) && covers(prev, r) {
+		return prev
+	}
 	for i := 0; i < n; i++ {
 		if covers(i, r) {
 			return i
 		}
 	}
 	return 0
+}
+
+// keepsFont reports whether r stays in the font of the character before
+// it when that font has r.
+func keepsFont(r rune) bool {
+	switch {
+	case r == ' ' || r == '\u00A0' || r == '\u3000':
+		return true
+	case r == '\u200C' || r == '\u200D': // ZWNJ, ZWJ
+		return true
+	case r >= 0xFE00 && r <= 0xFE0F, r >= 0xE0100 && r <= 0xE01EF: // variation selectors
+		return true
+	case r >= 0x1F3FB && r <= 0x1F3FF: // emoji skin tone modifiers
+		return true
+	}
+	return unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me)
 }

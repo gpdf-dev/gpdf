@@ -100,3 +100,60 @@ func TestCovers(t *testing.T) {
 		t.Error("TrueType font must not cover a character mapped to .notdef")
 	}
 }
+
+func TestPick(t *testing.T) {
+	// Font 0 covers ASCII; font 1 covers Japanese, the space, U+0301 and
+	// U+FE0F; font 2 covers only U+0301.
+	covers := func(i int, r rune) bool {
+		switch i {
+		case 0:
+			return r < 0x80
+		case 1:
+			return (r >= 0x3000 && r < 0xA000) || r == ' ' || r == 0x301 || r == 0xFE0F
+		default:
+			return r == 0x301
+		}
+	}
+	tests := []struct {
+		r          rune
+		prev, want int
+	}{
+		{' ', -1, 0}, // start of text: first font that has it
+		{' ', 0, 0},
+		{' ', 1, 1},      // space stays in the font before it
+		{' ', 2, 0},      // ... unless that font lacks it
+		{0x301, 0, 1},    // mark: font 0 lacks it, first font that has it
+		{0x301, 2, 2},    // mark stays with its base's font
+		{0x301, 1, 1},    //
+		{0xFE0F, 1, 1},   // variation selector
+		{0x200D, 1, 0},   // ZWJ: nobody has it, primary
+		{'A', 1, 0},      // ordinary characters do not stick
+		{'日', 0, 1},      //
+		{0x1F3FB, -1, 0}, // modifier nobody has: primary
+		{'\u3000', 1, 1}, // ideographic space
+	}
+	for _, tt := range tests {
+		if got := Pick(tt.r, tt.prev, 3, covers); got != tt.want {
+			t.Errorf("Pick(%U, prev %d) = %d, want %d", tt.r, tt.prev, got, tt.want)
+		}
+	}
+
+	runs := Split("日 本 A", 3, covers)
+	want := []Run{{1, "日 本 "}, {0, "A"}}
+	if !reflect.DeepEqual(runs, want) {
+		t.Errorf("Split = %v, want %v", runs, want)
+	}
+}
+
+func TestKeepsFont(t *testing.T) {
+	for _, r := range []rune{' ', 0xA0, 0x3000, 0x200C, 0x200D, 0xFE00, 0xFE0F, 0xE0100, 0x1F3FB, 0x1F3FF, 0x0301, 0x064E, 0x0903, 0x20DD} {
+		if !keepsFont(r) {
+			t.Errorf("keepsFont(%U) = false, want true", r)
+		}
+	}
+	for _, r := range []rune{'A', '日', 0x0627, '\n', 0x1F600} {
+		if keepsFont(r) {
+			t.Errorf("keepsFont(%U) = true, want false", r)
+		}
+	}
+}
