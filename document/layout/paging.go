@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gpdf-dev/gpdf/document"
+	"github.com/gpdf-dev/gpdf/internal/textshape"
 )
 
 // Paginator splits a document into individually laid-out pages. It uses a
@@ -308,7 +309,14 @@ func ResolvePageNumbersWithFonts(pages []PageLayout, fr FontResolver) {
 // rendered again.
 func resolvePageNumbersInNodes(nodes []PlacedNode, pageNum, totalPages int, fr FontResolver) {
 	for i := range nodes {
-		if textNode, ok := nodes[i].Node.(*document.Text); ok {
+		textNode, ok := nodes[i].Node.(*document.Text)
+		if span, isSpan := nodes[i].Node.(*textshape.Span); isSpan {
+			// A line laid out through a shaper. Once its placeholders are
+			// replaced it no longer matches its paragraph, so it is drawn
+			// as a line on its own, in the paragraph's direction.
+			textNode, ok = &span.Text, true
+		}
+		if ok {
 			if strings.Contains(textNode.Content, document.PageNumberPlaceholder) ||
 				strings.Contains(textNode.Content, document.TotalPagesPlaceholder) {
 				clone := *textNode
@@ -339,7 +347,7 @@ func realignLine(pn *PlacedNode, t *document.Text, fr FontResolver) {
 	if fontSize <= 0 {
 		fontSize = 12
 	}
-	newWidth := measureLineWidth(t.Content, style, fontSize, Constraints{FontResolver: fr})
+	newWidth := measureLineWidth(t.Content, style, fontSize, Constraints{FontResolver: fr}, textshape.Of(fr) != nil)
 	switch style.TextAlign {
 	case document.AlignCenter:
 		pn.Position.X += (pn.Size.Width - newWidth) / 2

@@ -20,6 +20,9 @@ type builtinFontResolver struct {
 	// font key, nil when no fallback applies to it.
 	fallbackMu    sync.Mutex
 	fallbackCache map[string]*fallbackFont
+
+	shaper     font.Shaper // see WithShaper
+	shapeCache shapeCache
 }
 
 // newBuiltinFontResolver creates a FontResolver backed by the given fonts.
@@ -111,6 +114,9 @@ func buildFontVariantID(family string, bold, italic bool) string {
 
 // MeasureString measures the width of text at the given font size.
 func (r *builtinFontResolver) MeasureString(f layout.ResolvedFont, text string, size float64) float64 {
+	if w, ok := r.shapedMeasure(f.ID, text, size); ok {
+		return w
+	}
 	if ff := r.fallbackFont(f.ID); ff != nil {
 		return ff.measure(text, size)
 	}
@@ -127,6 +133,9 @@ func (r *builtinFontResolver) MeasureString(f layout.ResolvedFont, text string, 
 
 // LineBreak splits text into lines fitting within maxWidth.
 func (r *builtinFontResolver) LineBreak(f layout.ResolvedFont, text string, size float64, maxWidth float64) []string {
+	if lines, ok := r.shapedLineBreak(f.ID, text, size, maxWidth); ok {
+		return lines
+	}
 	if ff := r.fallbackFont(f.ID); ff != nil {
 		return ff.lineBreak(text, size, maxWidth)
 	}
