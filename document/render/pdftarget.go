@@ -38,6 +38,8 @@ type PDFRenderer struct {
 	bgSuppress *pdf.Color // inherited background that children must not repaint
 	pageAnnots []pdf.Dict // link annotations collected for the current page
 	formCount  int        // number of SVG form XObjects registered
+
+	fallbacks []string // fallback font families, see SetFallbackFonts
 }
 
 // NewPDFRenderer creates a PDFRenderer that writes to the given pdf.Writer.
@@ -62,6 +64,15 @@ func NewPDFRenderer(w *pdf.Writer) *PDFRenderer {
 func (r *PDFRenderer) RegisterTTFont(family string, ttf *font.TrueTypeFont, rawData []byte) {
 	r.ttFonts[family] = ttf
 	r.ttFontData[family] = rawData
+}
+
+// SetFallbackFonts sets the registered font families used, in order, for
+// characters the requested font has no glyph for. Text is split into runs
+// by font and each run is drawn with its own font. The font resolver used
+// for layout must use the same fallbacks so that text is measured with the
+// fonts it is drawn with.
+func (r *PDFRenderer) SetFallbackFonts(families []string) {
+	r.fallbacks = append([]string(nil), families...)
 }
 
 // BeginDocument sets the document metadata on the underlying PDF writer.
@@ -189,6 +200,16 @@ func (r *PDFRenderer) RenderText(text string, pos document.Point, style document
 	// Resolve the PDF font name including weight/style variants.
 	fontName, ttFontName, simulateBold, simulateItalic := r.resolveTextFont(style)
 
+	if len(r.fallbacks) > 0 {
+		if runs := splitFallbackRuns(text, fontName, r.fallbacks, r.ttFonts, fontSize, style); runs != nil {
+			return r.renderFallbackRuns(runs, fontName, pos, style, fontSize, simulateBold, simulateItalic)
+		}
+	}
+	return r.renderTextRun(text, pos, style, fontSize, fontName, ttFontName, simulateBold, simulateItalic)
+}
+
+// renderTextRun draws text in a single font at the given layout position.
+func (r *PDFRenderer) renderTextRun(text string, pos document.Point, style document.Style, fontSize float64, fontName, ttFontName string, simulateBold, simulateItalic bool) error {
 	fontResName, err := r.ensureFont(fontName)
 	if err != nil {
 		return err

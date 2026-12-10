@@ -36,6 +36,8 @@ type Config struct {
 	// Background is painted beneath the content of every page. Set it with
 	// [WithBackgroundColor] and/or [WithBackgroundImage].
 	Background *document.PageBackground
+
+	fallbackFonts []string // see WithFallbackFonts
 }
 
 // Option configures a Document.
@@ -111,6 +113,7 @@ func New(opts ...Option) *Document {
 	}
 
 	doc.fontResolver = newBuiltinFontResolver(doc.fonts)
+	doc.fontResolver.fallbacks = cfg.fallbackFonts
 
 	return doc
 }
@@ -178,6 +181,9 @@ func (d *Document) Render(w io.Writer) error {
 	// Register TrueType fonts with the renderer for Type0/CIDFont encoding.
 	for family, ttf := range d.fonts {
 		renderer.RegisterTTFont(family, ttf, d.fontDataMap[family])
+	}
+	if len(d.config.fallbackFonts) > 0 {
+		renderer.SetFallbackFonts(d.config.fallbackFonts)
 	}
 
 	return renderer.RenderDocument(pages, doc.Metadata)

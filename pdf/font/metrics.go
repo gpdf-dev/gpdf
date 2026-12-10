@@ -2,6 +2,8 @@ package font
 
 import (
 	"unicode"
+
+	"github.com/gpdf-dev/gpdf/internal/linebreak"
 )
 
 // Metrics holds font metric information in font design units.
@@ -67,9 +69,27 @@ func LineBreak(f Font, text string, fontSize, maxWidth float64) []string {
 	if len(text) == 0 {
 		return []string{""}
 	}
+	runes := []rune(text)
+	return lineBreak(runes, func(i int) float64 {
+		w, ok := f.GlyphWidth(runes[i])
+		if !ok {
+			w, _ = f.GlyphWidth(' ')
+		}
+		return float64(w) * fontSize / float64(f.Metrics().UnitsPerEm)
+	}, maxWidth)
+}
+
+func init() { linebreak.Register(lineBreak) }
+
+// lineBreak implements [LineBreak] with width(i) giving the width in
+// points of runes[i]. It also backs internal/linebreak, for text measured
+// with several fonts.
+func lineBreak(runes []rune, width func(i int) float64, maxWidth float64) []string {
+	if len(runes) == 0 {
+		return []string{""}
+	}
 
 	var lines []string
-	runes := []rune(text)
 	lineStart := 0
 
 	for lineStart < len(runes) {
@@ -88,11 +108,7 @@ func LineBreak(f Font, text string, fontSize, maxWidth float64) []string {
 				goto nextLine
 			}
 
-			w, ok := f.GlyphWidth(r)
-			if !ok {
-				w, _ = f.GlyphWidth(' ')
-			}
-			charWidth := float64(w) * fontSize / float64(f.Metrics().UnitsPerEm)
+			charWidth := width(lineEnd)
 
 			if lineWidth+charWidth > maxWidth && lineEnd > lineStart {
 				// This character doesn't fit.

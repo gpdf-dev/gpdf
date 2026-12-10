@@ -51,6 +51,32 @@ doc, err := template.FromJSON(schema, data,
 )
 ```
 
+## Font Fallback
+
+A font rarely covers every script. `WithFallbackFonts` lists registered font families to use, in order, for characters the requested font has no glyph for. Each character is drawn with the first font that has it, so mixed text such as `"Invoice 請求書"` needs no splitting into separate elements:
+
+```go
+jp, _ := os.ReadFile("NotoSansJP-Regular.ttf")
+kr, _ := os.ReadFile("NotoSansKR-Regular.ttf")
+
+doc := template.New(
+    template.WithFont("NotoSansJP", jp),
+    template.WithFont("NotoSansKR", kr),
+    template.WithFallbackFonts("NotoSansJP", "NotoSansKR"),
+)
+
+// Latin in Helvetica, Japanese in NotoSansJP, Korean in NotoSansKR.
+c.Text("Invoice 請求書 / 서울 지점")
+```
+
+The same option works with `FromJSON`, `FromTemplate` and `OpenExisting` (overlays).
+
+- The requested font can be a registered TrueType font or a standard font such as Helvetica. Fallback families must be registered with `WithFont`.
+- Text is measured and wrapped with the fonts it is drawn with, so alignment and line breaks stay correct.
+- A fallback is used in the same face as the requested font: bold text in `"Roboto-Bold"` falls back to `"NotoSansJP-Bold"` when registered. Otherwise the base family is used with bold/italic simulated.
+- Clusters are never split across fonts: a combining mark, ZWJ/ZWNJ, variation selector or emoji modifier stays in the font of the character before it when that font has it. Spaces do the same, so a space between two Japanese words stays in the Japanese font.
+- A character no font has is drawn as the requested font's missing glyph, as without fallback.
+
 ## Font Subsetting
 
 gpdf automatically subsets embedded fonts. Only the glyphs actually used in the document are included in the PDF output. This dramatically reduces file size, especially for CJK fonts which can be 10-20 MB unsubsetted.
@@ -124,7 +150,8 @@ When rendering text, gpdf resolves fonts in this order:
 2. **Variant matching**: Try to match weight (bold) and style (italic) variants
    - E.g., if family is "Helvetica" and text is bold, try "Helvetica-Bold" first
 3. **Base family fallback**: Fall back to the base family name
-4. **Approximate metrics**: If no matching font is registered, use approximate metrics based on standard font characteristics
+4. **Per-character fallback**: With `WithFallbackFonts`, characters the resolved font lacks are drawn with the first fallback font that has them
+5. **Approximate metrics**: If no matching font is registered, use approximate metrics based on standard font characteristics
 
 ## Supported Font Formats
 

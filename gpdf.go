@@ -46,6 +46,9 @@ var (
 	WithMargins = template.WithMargins
 	// WithFont registers a TrueType font.
 	WithFont = template.WithFont
+	// WithFallbackFonts lists registered fonts used for characters the
+	// requested font has no glyph for.
+	WithFallbackFonts = template.WithFallbackFonts
 	// WithDefaultFont sets the default font family and size.
 	WithDefaultFont = template.WithDefaultFont
 	// WithMetadata sets document metadata (title, author, etc.).

@@ -84,6 +84,7 @@ func (d *ExistingDocument) Overlay(pageIndex int, fn func(p *PageBuilder)) error
 		fontDataMap: d.fontDataMap,
 	}
 	templateDoc.fontResolver = newBuiltinFontResolver(d.fonts)
+	templateDoc.fontResolver.fallbacks = d.config.fallbackFonts
 
 	pb := &PageBuilder{doc: templateDoc}
 	fn(pb)
