@@ -77,6 +77,46 @@ The same option works with `FromJSON`, `FromTemplate` and `OpenExisting` (overla
 - Clusters are never split across fonts: a combining mark, ZWJ/ZWNJ, variation selector or emoji modifier stays in the font of the character before it when that font has it. Spaces do the same, so a space between two Japanese words stays in the Japanese font.
 - A character no font has is drawn as the requested font's missing glyph, as without fallback.
 
+## Complex Scripts and Right-to-Left Text
+
+Arabic, Hebrew and the Indic scripts need more than one glyph per character: letters change shape with their neighbours, combine into ligatures, carry positioned marks, and right-to-left text is reordered for display. gpdf has no external dependencies, so it does not do this itself: `WithShaper` plugs in a shaper, usually a wrapper around a shaping engine such as go-text/typesetting or HarfBuzz.
+
+```go
+arabic, _ := os.ReadFile("NotoNaskhArabic-Regular.ttf")
+
+doc := gpdf.NewDocument(
+    gpdf.WithFont("NotoNaskhArabic", arabic),
+    gpdf.WithFallbackFonts("NotoNaskhArabic"),
+    gpdf.WithShaper(myShaper), // implements gpdf.Shaper
+)
+
+c.Text("فاتورة رقم 1024", template.RTL(), template.AlignRight())
+```
+
+In JSON, set the paragraph direction with `"direction": "auto" | "ltr" | "rtl"` in `style`; the shaper is passed as an option to `FromJSON`.
+
+- **Direction** is set per paragraph (`template.Direction(d)`, `template.RTL()`, or the RichText block style). The default, `DirectionAuto`, takes it from the first strong character. Direction does not change alignment: right-to-left text is usually also set with `AlignRight`.
+- **Bidirectional text** is resolved for the whole paragraph, then each line is reordered for display, so numbers and Latin words inside Arabic text land in the right place, also on wrapped lines.
+- **Shaping**: text in registered TrueType fonts is measured, wrapped and drawn through the shaper, each run with the whole paragraph as context, so a style change inside a word (one bold letter) keeps the letters joined. Text in a standard font such as Helvetica is not shaped, but is still reordered.
+- **Copy and search**: each shaped line carries its text in logical order (`/ActualText`), and ligatures map back to all the characters they stand for.
+- **Letter spacing** is not applied to scripts whose letters join (Arabic, Syriac, N'Ko, Mongolian, ...), since it would break the joins; other text keeps it.
+- **Errors**: when the shaper fails (for example on a font its engine cannot parse), `Generate` returns the error with the font name instead of dropping the text.
+- **Without a shaper**, `Direction` and `RTL()` have no effect and text is drawn as before.
+
+A shaper implements two methods:
+
+```go
+type Shaper interface {
+    // Embedding levels per rune (Unicode Bidi, UAX #9, up to rule L1)
+    // and the resolved paragraph level.
+    BidiLevels(paragraph []rune, dir Direction) (levels []uint8, paragraphLevel uint8)
+    // Glyphs of run.Paragraph[run.Start:run.End] in visual order.
+    Shape(run ShapeRun) ([]Glyph, error)
+}
+```
+
+gpdf keeps line breaking, font fallback and reordering, so the shaper only resolves levels and shapes one run at a time (one font, one level). It must be safe for concurrent use; a shaper shared between documents that caches parsed fonts should key the cache on the font data, since `ShapeFace.Key` is unique only within one document.
+
 ## Font Subsetting
 
 gpdf automatically subsets embedded fonts. Only the glyphs actually used in the document are included in the PDF output. This dramatically reduces file size, especially for CJK fonts which can be 10-20 MB unsubsetted.
@@ -151,7 +191,8 @@ When rendering text, gpdf resolves fonts in this order:
    - E.g., if family is "Helvetica" and text is bold, try "Helvetica-Bold" first
 3. **Base family fallback**: Fall back to the base family name
 4. **Per-character fallback**: With `WithFallbackFonts`, characters the resolved font lacks are drawn with the first fallback font that has them
-5. **Approximate metrics**: If no matching font is registered, use approximate metrics based on standard font characteristics
+5. **Shaping**: With `WithShaper`, runs of text in TrueType fonts are shaped into glyphs and reordered by direction
+6. **Approximate metrics**: If no matching font is registered, use approximate metrics based on standard font characteristics
 
 ## Supported Font Formats
 

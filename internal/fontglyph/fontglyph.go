@@ -3,9 +3,8 @@
 // advance, and building a ToUnicode map in which one glyph stands for
 // several characters.
 //
-// This is groundwork for complex-script shaping (issue #55). It stays
-// internal until the public shaping API is settled, so package font
-// registers its implementation here instead of exporting new methods.
+// It is used to draw text shaped by a font.Shaper. Package font registers
+// its implementation here instead of exporting these methods.
 package fontglyph
 
 // Glyph is one positioned glyph, as produced by a text shaper. Advances
@@ -40,6 +39,9 @@ type Impl struct {
 	// mappings. Glyphs with empty text are left out; it returns nil when
 	// nothing is left.
 	ToUnicodeCMap func(mapping map[uint16]string) []byte
+	// Data returns the raw font file f was parsed from. It must not be
+	// modified.
+	Data func(f any) []byte
 }
 
 var impl Impl
@@ -59,3 +61,7 @@ func Advance(f any, gid uint16) (int, bool) { return impl.Advance(f, gid) }
 
 // ToUnicodeCMap builds a ToUnicode CMap stream from glyph-to-text mappings.
 func ToUnicodeCMap(mapping map[uint16]string) []byte { return impl.ToUnicodeCMap(mapping) }
+
+// Data returns the raw font file f was parsed from. It must not be
+// modified.
+func Data(f any) []byte { return impl.Data(f) }

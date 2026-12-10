@@ -37,7 +37,8 @@ type Config struct {
 	// [WithBackgroundColor] and/or [WithBackgroundImage].
 	Background *document.PageBackground
 
-	fallbackFonts []string // see WithFallbackFonts
+	fallbackFonts []string    // see WithFallbackFonts
+	shaper        font.Shaper // see WithShaper
 }
 
 // Option configures a Document.
@@ -114,6 +115,7 @@ func New(opts ...Option) *Document {
 
 	doc.fontResolver = newBuiltinFontResolver(doc.fonts)
 	doc.fontResolver.fallbacks = cfg.fallbackFonts
+	doc.fontResolver.shaper = cfg.shaper
 
 	return doc
 }
@@ -184,6 +186,9 @@ func (d *Document) Render(w io.Writer) error {
 	}
 	if len(d.config.fallbackFonts) > 0 {
 		renderer.SetFallbackFonts(d.config.fallbackFonts)
+	}
+	if d.config.shaper != nil {
+		renderer.SetShaper(d.config.shaper)
 	}
 
 	return renderer.RenderDocument(pages, doc.Metadata)

@@ -35,6 +35,8 @@ c.Text("Styled text",
 | `FontFamily(name)` | `string` | Set font family (must be registered) |
 | `LetterSpacing(pts)` | `float64` | Extra inter-character spacing in points |
 | `TextIndent(v)` | `Value` | First-line indentation |
+| `Direction(d)` | `document.TextDirection` | Paragraph direction (`DirectionAuto`, `DirectionLTR`, `DirectionRTL`); needs `WithShaper`, see [Fonts](09-fonts.md#complex-scripts-and-right-to-left-text) |
+| `RTL()` | -- | Shorthand for `Direction(document.DirectionRTL)`; does not change alignment |
 | `Underline()` | -- | Add underline decoration |
 | `Strikethrough()` | -- | Add strikethrough decoration |
 

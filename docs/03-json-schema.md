@@ -217,6 +217,7 @@ The `style` object can be applied to text elements:
 | `underline` | bool | Underline decoration |
 | `strikethrough` | bool | Strikethrough decoration |
 | `letterSpacing` | number | Extra space between characters (points) |
+| `direction` | string | Paragraph direction: `"auto"` (default), `"ltr"`, `"rtl"`. Needs a text shaper (`WithShaper`) |
 
 ### Named Colors
 

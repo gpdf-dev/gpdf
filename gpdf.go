@@ -27,6 +27,7 @@ import (
 	"github.com/gpdf-dev/gpdf/document"
 	"github.com/gpdf-dev/gpdf/encrypt"
 	"github.com/gpdf-dev/gpdf/pdf"
+	"github.com/gpdf-dev/gpdf/pdf/font"
 	"github.com/gpdf-dev/gpdf/pdfa"
 	"github.com/gpdf-dev/gpdf/signature"
 	"github.com/gpdf-dev/gpdf/template"
@@ -49,6 +50,9 @@ var (
 	// WithFallbackFonts lists registered fonts used for characters the
 	// requested font has no glyph for.
 	WithFallbackFonts = template.WithFallbackFonts
+	// WithShaper sets the text shaper used for complex scripts and
+	// bidirectional text.
+	WithShaper = template.WithShaper
 	// WithDefaultFont sets the default font family and size.
 	WithDefaultFont = template.WithDefaultFont
 	// WithMetadata sets document metadata (title, author, etc.).
@@ -59,6 +63,29 @@ var (
 	WithBackgroundImage = template.WithBackgroundImage
 	// WithBackgroundColor fills every page with a solid color beneath all content.
 	WithBackgroundColor = template.WithBackgroundColor
+)
+
+// Text shaping types, re-exported from [font] for implementers of a
+// shaper. See [WithShaper].
+type (
+	// Shaper resolves bidirectional levels and shapes text into glyphs.
+	Shaper = font.Shaper
+	// ShapeRun is a run of text to shape.
+	ShapeRun = font.ShapeRun
+	// ShapeFace is a font a Shaper shapes with.
+	ShapeFace = font.ShapeFace
+	// Glyph is one positioned glyph produced by a Shaper.
+	Glyph = font.Glyph
+	// Direction is a text direction passed to a Shaper.
+	Direction = font.Direction
+)
+
+// Text directions for a [Shaper], also usable as a paragraph direction
+// (see template.Direction).
+const (
+	DirectionAuto = font.DirectionAuto
+	DirectionLTR  = font.DirectionLTR
+	DirectionRTL  = font.DirectionRTL
 )
 
 // Re-export page sizes for convenience. See [document.A4] and friends

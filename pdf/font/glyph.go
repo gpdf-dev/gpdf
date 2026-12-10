@@ -17,6 +17,9 @@ func init() {
 			return f.(*TrueTypeFont).glyphAdvance(gid)
 		},
 		ToUnicodeCMap: generateToUnicodeCMapText,
+		Data: func(f any) []byte {
+			return f.(*TrueTypeFont).data
+		},
 	})
 }
 
