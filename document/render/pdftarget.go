@@ -1135,6 +1135,15 @@ func decodePNGToRaw(data []byte) (rgb []byte, alpha []byte, w, h int, err error)
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			r, g, b, a := img.At(x, y).RGBA()
+			// At returns alpha-premultiplied values, and the alpha travels
+			// separately as the SMask, so undo the premultiplication here.
+			// Without this a 50% red pixel is written as dark red and the
+			// viewer applies the alpha a second time.
+			if a != 0 && a != 0xFFFF {
+				r = min(r*0xFFFF/a, 0xFFFF)
+				g = min(g*0xFFFF/a, 0xFFFF)
+				b = min(b*0xFFFF/a, 0xFFFF)
+			}
 			rgb[rgbIdx] = byte(r >> 8)
 			rgb[rgbIdx+1] = byte(g >> 8)
 			rgb[rgbIdx+2] = byte(b >> 8)
