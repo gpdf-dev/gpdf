@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.21] - 2026-12-24
+
+### Added
+- `WithFallbackFonts` searches registered fonts in order for characters missing from the requested font. Measurement, wrapping and rendering use the same fallback fonts (#63)
+- `WithShaper` connects an external text shaper for complex scripts and bidirectional text. Set paragraph direction with `template.Direction`, `template.RTL()` or the JSON `direction` property. Wrapped lines retain the paragraph direction, and shaped text remains searchable and selectable (#55, #61, #64)
+  - Thanks to @AhmedSafwat1 for the proposal, reference implementation, bidi test cases and verification against HarfBuzz
+
+### Fixed
+- Translucent PNG pixels appeared too dark because opacity was applied twice. The embedded image now stores the colour separately from the opacity mask (#62, #65)
+  - Thanks to @256dpi for the report and @AmmarBasha2011 for the fix
+
 ## [1.0.20] - 2026-11-27
 
 ### Fixed
@@ -304,7 +315,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Reed-Solomon coefficient order in QR code encoder
 - binary.Write return value handling for errcheck lint
 
-[Unreleased]: https://github.com/gpdf-dev/gpdf/compare/v1.0.20...HEAD
+[Unreleased]: https://github.com/gpdf-dev/gpdf/compare/v1.0.21...HEAD
+[1.0.21]: https://github.com/gpdf-dev/gpdf/compare/v1.0.20...v1.0.21
 [1.0.20]: https://github.com/gpdf-dev/gpdf/compare/v1.0.19...v1.0.20
 [1.0.19]: https://github.com/gpdf-dev/gpdf/compare/v1.0.18...v1.0.19
 [1.0.18]: https://github.com/gpdf-dev/gpdf/compare/v1.0.17...v1.0.18
