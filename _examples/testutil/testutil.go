@@ -143,13 +143,13 @@ func TestImagePNG(t *testing.T, w, h int, c color.Color) []byte {
 func TestImagePNGAlpha(t *testing.T, w, h int, c color.Color) []byte {
 	t.Helper()
 	r0, g0, b0, _ := c.RGBA()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
 		for x := range w {
 			if (x+y)%2 == 0 {
-				img.Set(x, y, color.RGBA{R: uint8(r0 >> 8), G: uint8(g0 >> 8), B: uint8(b0 >> 8), A: 255})
+				img.Set(x, y, color.NRGBA{R: uint8(r0 >> 8), G: uint8(g0 >> 8), B: uint8(b0 >> 8), A: 255})
 			} else {
-				img.Set(x, y, color.RGBA{R: uint8(r0 >> 8), G: uint8(g0 >> 8), B: uint8(b0 >> 8), A: 128})
+				img.Set(x, y, color.NRGBA{R: uint8(r0 >> 8), G: uint8(g0 >> 8), B: uint8(b0 >> 8), A: 128})
 			}
 		}
 	}
@@ -165,11 +165,11 @@ func TestImagePNGAlpha(t *testing.T, w, h int, c color.Color) []byte {
 func TestImagePNGGradientAlpha(t *testing.T, w, h int, c color.Color) []byte {
 	t.Helper()
 	r0, g0, b0, _ := c.RGBA()
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
 		for x := range w {
 			a := uint8(255 * x / (w - 1))
-			img.Set(x, y, color.RGBA{R: uint8(r0 >> 8), G: uint8(g0 >> 8), B: uint8(b0 >> 8), A: a})
+			img.Set(x, y, color.NRGBA{R: uint8(r0 >> 8), G: uint8(g0 >> 8), B: uint8(b0 >> 8), A: a})
 		}
 	}
 	var buf bytes.Buffer
