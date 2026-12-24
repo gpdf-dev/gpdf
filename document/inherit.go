@@ -46,5 +46,10 @@ func InheritStyle(parent, child Style) Style {
 		result.TextIndent = parent.TextIndent
 	}
 
+	// Direction — inheritable, unset = DirectionAuto
+	if result.Direction == DirectionAuto {
+		result.Direction = parent.Direction
+	}
+
 	return result
 }

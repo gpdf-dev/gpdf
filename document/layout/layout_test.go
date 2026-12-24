@@ -3674,7 +3674,7 @@ func TestEffectiveFontSize_Negative(t *testing.T) {
 func TestMeasureRunWidth_NilResolver(t *testing.T) {
 	style := document.Style{FontSize: 10}
 	constraints := Constraints{FontResolver: nil}
-	w := measureRunWidth("Hello", style, 10, constraints)
+	w := measureRunWidth("Hello", style, 10, constraints, false)
 	// Without resolver: len("Hello")=5, 5*10*0.5 = 25
 	if !approxEqual(w, 25, 0.1) {
 		t.Errorf("measureRunWidth(nil resolver) = %g, want 25", w)
@@ -3684,7 +3684,7 @@ func TestMeasureRunWidth_NilResolver(t *testing.T) {
 func TestMeasureRunWidth_WithResolver(t *testing.T) {
 	style := document.Style{FontSize: 10, FontFamily: "Test"}
 	constraints := Constraints{FontResolver: &mockFontResolver{}}
-	w := measureRunWidth("Hello", style, 10, constraints)
+	w := measureRunWidth("Hello", style, 10, constraints, false)
 	// With mock resolver: 5 chars * 10 * 0.5 = 25
 	if !approxEqual(w, 25, 0.1) {
 		t.Errorf("measureRunWidth(mock resolver) = %g, want 25", w)
@@ -3694,7 +3694,7 @@ func TestMeasureRunWidth_WithResolver(t *testing.T) {
 func TestMeasureRunWidth_WithLetterSpacing(t *testing.T) {
 	style := document.Style{FontSize: 10, FontFamily: "Test", LetterSpacing: 2.0}
 	constraints := Constraints{FontResolver: &mockFontResolver{}}
-	w := measureRunWidth("Hello", style, 10, constraints)
+	w := measureRunWidth("Hello", style, 10, constraints, false)
 	// Mock: 5*10*0.5=25, plus letter spacing: 2.0 * (5-1) = 8 → total 33
 	if !approxEqual(w, 33, 0.1) {
 		t.Errorf("measureRunWidth(letter spacing) = %g, want 33", w)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gpdf-dev/gpdf/document"
 	"github.com/gpdf-dev/gpdf/document/layout"
+	"github.com/gpdf-dev/gpdf/internal/textshape"
 	"github.com/gpdf-dev/gpdf/pdf"
 	"github.com/gpdf-dev/gpdf/pdf/font"
 )
@@ -78,7 +79,8 @@ type OverlayRenderer struct {
 	bgSuppress *pdf.Color        // inherited background children must not repaint
 	annots     []pdf.Dict        // collected link annotations
 
-	fallbacks []string // fallback font families, see SetFallbackFonts
+	fallbacks []string    // fallback font families, see SetFallbackFonts
+	shaper    font.Shaper // text shaper, see SetShaper
 }
 
 // NewOverlayRenderer creates a renderer that captures overlay content.
@@ -179,7 +181,9 @@ func (r *OverlayRenderer) renderPlacedNode(pn layout.PlacedNode, offsetX, offset
 		}
 	}
 
-	r.renderNodeContent(pn, &style, bounds, radius)
+	if err := r.renderNodeContent(pn, &style, bounds, radius); err != nil {
+		return err
+	}
 
 	if style.Link != "" && bounds.Width > 0 && bounds.Height > 0 &&
 		nodeEmitsLink(pn.Node.NodeType(), len(pn.Children) == 0) {
@@ -196,15 +200,24 @@ func (r *OverlayRenderer) renderPlacedNode(pn layout.PlacedNode, offsetX, offset
 }
 
 // renderNodeContent draws the node-specific content of text and image nodes.
-func (r *OverlayRenderer) renderNodeContent(pn layout.PlacedNode, style *document.Style, bounds document.Rectangle, radius float64) {
+func (r *OverlayRenderer) renderNodeContent(pn layout.PlacedNode, style *document.Style, bounds document.Rectangle, radius float64) error {
 	pos := document.Point{X: bounds.X, Y: bounds.Y}
 	switch pn.Node.NodeType() {
 	case document.NodeText:
-		if len(pn.Children) == 0 {
-			if textNode, ok := pn.Node.(*document.Text); ok {
-				r.renderText(textNode.Content, pos, *style)
+		if len(pn.Children) > 0 {
+			return nil
+		}
+		textNode, ok := textOf(pn.Node)
+		if !ok {
+			return nil
+		}
+		if r.shaper != nil {
+			drawn, err := r.renderShaped(pn.Node, pos, *style)
+			if err != nil || drawn {
+				return err
 			}
 		}
+		r.renderText(textNode.Content, pos, *style)
 	case document.NodeImage:
 		if imgNode, ok := pn.Node.(*document.Image); ok {
 			if radius > 0 {
@@ -218,6 +231,7 @@ func (r *OverlayRenderer) renderNodeContent(pn layout.PlacedNode, style *documen
 			}
 		}
 	}
+	return nil
 }
 
 // beginOpacity starts a graphics-state group with the given constant alpha
@@ -522,6 +536,9 @@ func RenderOverlayContent(
 	renderer := NewOverlayRenderer(pageSize.Width, pageSize.Height, fonts, fontDataMap)
 	if p, ok := fontResolver.(fallbackFontsProvider); ok {
 		renderer.SetFallbackFonts(p.FallbackFonts())
+	}
+	if s := textshape.Of(fontResolver); s != nil {
+		renderer.SetShaper(s)
 	}
 	return renderer.RenderOverlay(layouts[0].Children)
 }

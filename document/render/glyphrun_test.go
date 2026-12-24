@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gpdf-dev/gpdf/document"
 	"github.com/gpdf-dev/gpdf/internal/fontglyph"
 	"github.com/gpdf-dev/gpdf/pdf"
 	"github.com/gpdf-dev/gpdf/pdf/font"
@@ -37,7 +36,7 @@ func TestWriteGlyphs(t *testing.T) {
 		{ID: 2, Text: "B", XAdvance: 650},                            // 50 narrower than /W
 		{ID: 3, Text: "C", XOffset: -100, YOffset: 200, XAdvance: 0}, // mark
 		{ID: 5, Text: "fi", XAdvance: 900},
-	}, 10)
+	}, 10, glyphSpacing{})
 
 	want := "[<0001><0002> 50 ] TJ\n" +
 		"2 Ts\n[100 <0003> 400] TJ\n0 Ts\n" +
@@ -58,69 +57,34 @@ func TestWriteGlyphs(t *testing.T) {
 func TestWriteGlyphs_MarkWithoutYOffsetAndBadUPEM(t *testing.T) {
 	ttf, _ := buildGlyphTestFont(t)
 	var buf strings.Builder
-	writeGlyphs(&buf, ttf, 1000, []fontglyph.Glyph{{ID: 3, XOffset: 50, XAdvance: 500}}, 10)
+	writeGlyphs(&buf, ttf, 1000, []fontglyph.Glyph{{ID: 3, XOffset: 50, XAdvance: 500}}, 10, glyphSpacing{})
 	if got, want := buf.String(), "[-50 <0003> 50] TJ\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 
 	buf.Reset()
-	writeGlyphs(&buf, ttf, 0, []fontglyph.Glyph{{ID: 1}}, 10)
+	writeGlyphs(&buf, ttf, 0, []fontglyph.Glyph{{ID: 1}}, 10, glyphSpacing{})
 	if buf.Len() != 0 {
 		t.Errorf("unitsPerEm 0 should write nothing, got %q", buf.String())
 	}
 }
 
-func TestRenderGlyphRuns(t *testing.T) {
-	ttf, data := buildGlyphTestFont(t)
-	r, _ := newTestRenderer(t)
-	r.RegisterTTFont("Test", ttf, data)
+func TestWriteGlyphs_Spacing(t *testing.T) {
+	ttf, _ := buildGlyphTestFont(t)
+	var buf strings.Builder
+	// Font size 10: 1pt is 100 TJ units. Letter spacing goes after each
+	// cluster (glyph 3 carries no text, so it belongs to glyph 1's
+	// cluster), word spacing after the space.
+	writeGlyphs(&buf, ttf, 1000, []fontglyph.Glyph{
+		{ID: 1, Text: "A", XAdvance: 600},
+		{ID: 3, XAdvance: 500},
+		{ID: 4, Text: " ", XAdvance: 250},
+		{ID: 2, Text: "B", XAdvance: 700},
+	}, 10, glyphSpacing{letter: 1, word: 2})
 
-	style := document.DefaultStyle()
-	runs := []glyphRun{
-		{family: "Test", glyphs: []fontglyph.Glyph{{ID: 5, Text: "AB", XAdvance: 900}}},
-		{family: "Missing", glyphs: []fontglyph.Glyph{{ID: 1, Text: "x", XAdvance: 600}}},
-		{family: "Test"},
-		{family: "Test", glyphs: []fontglyph.Glyph{{ID: 3, Text: "C", XAdvance: 500}}},
-	}
-	if err := r.renderGlyphRuns("ABC", runs, 10, 20, 12, style, false, false); err != nil {
-		t.Fatalf("renderGlyphRuns: %v", err)
-	}
-	got := string(r.pageContent)
-	for _, want := range []string{
-		"/Span <</ActualText <FEFF004100420043>>> BDC\n",
-		"BT\n10 20 Td\n",
-		"<0005>",
-		"<0003>",
-		"ET\nEMC\n",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("content missing %q:\n%s", want, got)
-		}
-	}
-	if n := strings.Count(got, " Tf\n"); n != 1 {
-		t.Errorf("font set %d times, want once for consecutive runs of one font:\n%s", n, got)
-	}
-}
-
-func TestRenderGlyphRuns_SimulatedStyles(t *testing.T) {
-	ttf, data := buildGlyphTestFont(t)
-	r, _ := newTestRenderer(t)
-	r.RegisterTTFont("Test", ttf, data)
-
-	style := document.DefaultStyle()
-	style.LetterSpacing = 1
-	runs := []glyphRun{{family: "Test", glyphs: []fontglyph.Glyph{{ID: 1, Text: "A", XAdvance: 600}}}}
-	if err := r.renderGlyphRuns("A", runs, 10, 20, 12, style, true, true); err != nil {
-		t.Fatalf("renderGlyphRuns: %v", err)
-	}
-	got := string(r.pageContent)
-	for _, want := range []string{"2 Tr\n", "1 0 0.2126 1 10 20 Tm\n", "1 Tc\n", "0 Tc\n", "0 Tr\n"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("content missing %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, " Td\n") {
-		t.Error("italic should position with Tm, not Td")
+	want := "[<0001><0003> -100 <0004> -300 <0002> -100 ] TJ\n"
+	if got := buf.String(); got != want {
+		t.Errorf("writeGlyphs =\n%q\nwant\n%q", got, want)
 	}
 }
 
@@ -205,7 +169,7 @@ func TestWriteType0Font_WithGlyphsDrawnByID(t *testing.T) {
 	ttf, data := buildGlyphTestFont(t)
 	ttf.Encode("A")
 	var buf strings.Builder
-	writeGlyphs(&buf, ttf, 1000, []fontglyph.Glyph{{ID: 5, Text: "ffi", XAdvance: 900}}, 12)
+	writeGlyphs(&buf, ttf, 1000, []fontglyph.Glyph{{ID: 5, Text: "ffi", XAdvance: 900}}, 12, glyphSpacing{})
 
 	sink := &recordingSink{}
 	fontRef := sink.AllocObject()

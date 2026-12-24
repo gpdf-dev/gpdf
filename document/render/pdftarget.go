@@ -39,7 +39,8 @@ type PDFRenderer struct {
 	pageAnnots []pdf.Dict // link annotations collected for the current page
 	formCount  int        // number of SVG form XObjects registered
 
-	fallbacks []string // fallback font families, see SetFallbackFonts
+	fallbacks []string    // fallback font families, see SetFallbackFonts
+	shaper    font.Shaper // text shaper, see SetShaper
 }
 
 // NewPDFRenderer creates a PDFRenderer that writes to the given pdf.Writer.
@@ -593,12 +594,21 @@ func (r *PDFRenderer) renderNodeContent(pn layout.PlacedNode, style *document.St
 		if len(pn.Children) > 0 {
 			return nil
 		}
-		textNode, ok := pn.Node.(*document.Text)
+		textNode, ok := textOf(pn.Node)
 		if !ok {
 			return nil
 		}
-		if err := r.RenderText(textNode.Content, pos, *style); err != nil {
-			return err
+		drawn := false
+		if r.shaper != nil {
+			var err error
+			if drawn, err = r.renderShaped(pn.Node, pos, *style); err != nil {
+				return err
+			}
+		}
+		if !drawn {
+			if err := r.RenderText(textNode.Content, pos, *style); err != nil {
+				return err
+			}
 		}
 		return r.renderTextDecoration(*style, bounds.X, bounds.Y, pn.Size.Width)
 	case document.NodeImage:

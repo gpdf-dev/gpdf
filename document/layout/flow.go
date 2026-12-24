@@ -2,8 +2,10 @@ package layout
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gpdf-dev/gpdf/document"
+	"github.com/gpdf-dev/gpdf/internal/textshape"
 )
 
 // FlowLayout handles inline text layout with word wrapping. It breaks
@@ -65,9 +67,20 @@ func (fl *FlowLayout) LayoutText(text string, style document.Style, constraints 
 	// resolved after pagination.
 	proxy := newPlaceholderProxy(text)
 
+	// With a text shaper, resolve the embedding levels of the text so that
+	// each line is drawn in its paragraph's direction.
+	bidi := newTextBidi(text, style.Direction, constraints)
+	var ranges [][2]int
+	if bidi != nil {
+		style.Direction = bidi.direction(style.Direction)
+	}
+
 	// Break text into lines, using a narrower first line when indented.
 	measured := breakTextLinesIndented(proxy.text, style, fontSize, indent, inner)
 	lines := proxy.restoreLines(measured)
+	if bidi != nil {
+		ranges = lineRuneRanges(text, lines)
+	}
 
 	var placed []PlacedNode
 	cursorY := 0.0
@@ -78,7 +91,7 @@ func (fl *FlowLayout) LayoutText(text string, style document.Style, constraints 
 			return overflowResult(remainingText(text, lines, i), style, constraints.AvailableWidth, cursorY+verticalInset, placed)
 		}
 
-		lineWidth := measureLineWidth(measured[i], style, fontSize, inner)
+		lineWidth := measureLineWidth(measured[i], style, fontSize, inner, bidi != nil)
 		lineIndent := 0.0
 		if i == 0 {
 			lineIndent = indent
@@ -86,6 +99,9 @@ func (fl *FlowLayout) LayoutText(text string, style document.Style, constraints 
 		pn := placeLine(line, lineWidth, style, i == len(lines)-1, inner.AvailableWidth, lineSpacing, cursorY)
 		if lineIndent != 0 {
 			pn.Position.X += lineIndent
+		}
+		if ranges != nil {
+			pn.Node = bidi.span(pn.Node.(*document.Text), ranges[i][0], ranges[i][1])
 		}
 		// Shift the line into the padded/bordered content area.
 		pn.Position.X += insetX
@@ -249,8 +265,9 @@ func breakTextLines(text string, style document.Style, fontSize, maxWidth float6
 }
 
 // measureLineWidth returns the rendered width of a line, including letter
-// spacing between characters.
-func measureLineWidth(line string, style document.Style, fontSize float64, constraints Constraints) float64 {
+// spacing between characters. shaped reports that the line is drawn
+// through a text shaper, which does not letter-space joining scripts.
+func measureLineWidth(line string, style document.Style, fontSize float64, constraints Constraints, shaped bool) float64 {
 	if constraints.FontResolver == nil {
 		return constraints.AvailableWidth
 	}
@@ -258,7 +275,7 @@ func measureLineWidth(line string, style document.Style, fontSize float64, const
 	font := constraints.FontResolver.Resolve(style.FontFamily, style.FontWeight, italic)
 	w := constraints.FontResolver.MeasureString(font, line, fontSize)
 	if style.LetterSpacing != 0 {
-		charCount := len([]rune(line))
+		charCount := spacedChars(line, shaped)
 		if charCount > 1 {
 			w += style.LetterSpacing * float64(charCount-1)
 		}
@@ -380,6 +397,13 @@ type textRun struct {
 	width    float64
 	fontSize float64
 	isSpace  bool
+
+	// With a text shaper: the run's rune range in the paragraph and its
+	// embedding level. attached marks a run split from the run before it
+	// at a level change inside a word, which lines must not break before.
+	start, end int
+	level      uint8
+	attached   bool
 }
 
 // LayoutRichText lays out a RichText node, placing multiple styled
@@ -393,20 +417,26 @@ func (fl *FlowLayout) LayoutRichText(rt *document.RichText, constraints Constrai
 		}
 	}
 
-	runs := fragmentsToRuns(rt.Fragments, rt.BlockStyle, constraints)
+	blockStyle := rt.BlockStyle
+	bidi := newRichBidi(rt.Fragments, blockStyle.Direction, constraints)
+	if bidi != nil {
+		blockStyle.Direction = textshape.Direction(bidi.level)
+	}
+
+	runs := fragmentsToRuns(rt.Fragments, blockStyle, constraints, bidi)
 	if len(runs) == 0 {
 		return Result{
 			Bounds: document.Rectangle{Width: constraints.AvailableWidth, Height: 0},
 		}
 	}
 
-	indent := rt.BlockStyle.TextIndent.Resolve(constraints.AvailableWidth, effectiveFontSize(rt.BlockStyle.FontSize))
+	indent := blockStyle.TextIndent.Resolve(constraints.AvailableWidth, effectiveFontSize(blockStyle.FontSize))
 
 	lines := fillLines(runs, constraints.AvailableWidth, indent)
 
 	var placed []PlacedNode
 	cursorY := 0.0
-	lineHeight := rt.BlockStyle.LineHeight
+	lineHeight := blockStyle.LineHeight
 	if lineHeight <= 0 {
 		lineHeight = 1.2
 	}
@@ -417,7 +447,7 @@ func (fl *FlowLayout) LayoutRichText(rt *document.RichText, constraints Constrai
 
 		if cursorY+lineSpacing > constraints.AvailableHeight {
 			// Build overflow from remaining lines.
-			overflow := rebuildRichTextOverflow(lines[i:], rt.BlockStyle, rt.BreakPolicy)
+			overflow := rebuildRichTextOverflow(lines[i:], blockStyle, rt.BreakPolicy)
 			return Result{
 				Bounds: document.Rectangle{
 					Width:  constraints.AvailableWidth,
@@ -432,7 +462,7 @@ func (fl *FlowLayout) LayoutRichText(rt *document.RichText, constraints Constrai
 		if i == 0 {
 			lineIndent = indent
 		}
-		pn := placeRichLine(line, rt.BlockStyle, constraints.AvailableWidth, lineSpacing, cursorY, lineIndent, i == len(lines)-1)
+		pn := placeRichLine(line, blockStyle, constraints.AvailableWidth, lineSpacing, cursorY, lineIndent, i == len(lines)-1, bidi)
 		placed = append(placed, pn)
 		cursorY += lineSpacing
 	}
@@ -448,9 +478,11 @@ func (fl *FlowLayout) LayoutRichText(rt *document.RichText, constraints Constrai
 
 // fragmentsToRuns splits each RichTextFragment into word-level runs,
 // inserting space runs between words. Each run's width is measured via
-// the FontResolver.
-func fragmentsToRuns(fragments []document.RichTextFragment, blockStyle document.Style, constraints Constraints) []textRun {
+// the FontResolver. With bidi, words are also split where the embedding
+// level changes.
+func fragmentsToRuns(fragments []document.RichTextFragment, blockStyle document.Style, constraints Constraints, bidi *richBidi) []textRun {
 	var runs []textRun
+	offset := 0
 
 	for _, frag := range fragments {
 		if frag.Content == "" {
@@ -466,14 +498,18 @@ func fragmentsToRuns(fragments []document.RichTextFragment, blockStyle document.
 		words := splitIntoWordsAndSpaces(frag.Content)
 		for _, w := range words {
 			isSpace := isAllSpaces(w)
-			width := measureRunWidth(w, style, fontSize, constraints)
-			runs = append(runs, textRun{
-				text:     w,
-				style:    style,
-				width:    width,
-				fontSize: fontSize,
-				isSpace:  isSpace,
-			})
+			parts := []textRun{{text: w}}
+			if bidi != nil {
+				parts = bidi.splitByLevel(w, offset)
+			}
+			offset += utf8.RuneCountInString(w)
+			for _, part := range parts {
+				part.style = style
+				part.fontSize = fontSize
+				part.isSpace = isSpace
+				part.width = measureRunWidth(part.text, style, fontSize, constraints, bidi != nil)
+				runs = append(runs, part)
+			}
 		}
 	}
 
@@ -516,8 +552,9 @@ func isAllSpaces(s string) bool {
 	return len(s) > 0
 }
 
-// measureRunWidth measures the width of a text run.
-func measureRunWidth(text string, style document.Style, fontSize float64, constraints Constraints) float64 {
+// measureRunWidth measures the width of a text run. shaped reports that
+// the run is drawn through a text shaper (see measureLineWidth).
+func measureRunWidth(text string, style document.Style, fontSize float64, constraints Constraints, shaped bool) float64 {
 	if constraints.FontResolver == nil {
 		return float64(len([]rune(text))) * fontSize * 0.5
 	}
@@ -525,7 +562,7 @@ func measureRunWidth(text string, style document.Style, fontSize float64, constr
 	font := constraints.FontResolver.Resolve(style.FontFamily, style.FontWeight, italic)
 	w := constraints.FontResolver.MeasureString(font, text, fontSize)
 	if style.LetterSpacing != 0 {
-		charCount := len([]rune(text))
+		charCount := spacedChars(text, shaped)
 		if charCount > 1 {
 			w += style.LetterSpacing * float64(charCount-1)
 		}
@@ -566,8 +603,9 @@ func fillLines(runs []textRun, availWidth, indent float64) [][]textRun {
 				maxWidth = availWidth
 			}
 		} else {
-			if len(currentLine) == 0 {
-				// First word on line always fits.
+			if len(currentLine) == 0 || run.attached {
+				// First word on line always fits, and a part of a word
+				// stays with the rest of the word.
 				currentLine = append(currentLine, run)
 				lineWidth += run.width
 			} else if lineWidth+run.width <= maxWidth {
@@ -604,7 +642,10 @@ func trimTrailingSpaces(runs []textRun) []textRun {
 
 // placeRichLine creates a PlacedNode for a single line of mixed-style text.
 // It handles baseline alignment and text alignment (left/center/right/justify).
-func placeRichLine(runs []textRun, blockStyle document.Style, availWidth, lineSpacing, cursorY, indent float64, isLastLine bool) PlacedNode {
+//
+// With bidi, the runs are placed in visual order and drawn as spans of the
+// paragraph.
+func placeRichLine(runs []textRun, blockStyle document.Style, availWidth, lineSpacing, cursorY, indent float64, isLastLine bool, bidi *richBidi) PlacedNode {
 	lineContentWidth := lineRunsWidth(runs)
 	effectiveAvail := availWidth - indent
 
@@ -628,7 +669,12 @@ func placeRichLine(runs []textRun, blockStyle document.Style, availWidth, lineSp
 	var children []PlacedNode
 	cursorX := baseX
 
-	for _, run := range runs {
+	order := identityOrder(len(runs))
+	if bidi != nil {
+		order = bidi.visualOrder(runs)
+	}
+	for _, k := range order {
+		run := runs[k]
 		if run.isSpace {
 			spaceW := run.width
 			if blockStyle.TextAlign == document.AlignJustify && !isLastLine {
@@ -645,9 +691,12 @@ func placeRichLine(runs []textRun, blockStyle document.Style, availWidth, lineSp
 			yOffset = 0
 		}
 
-		runNode := &document.Text{
+		var runNode document.DocumentNode = &document.Text{
 			Content:   run.text,
 			TextStyle: run.style,
+		}
+		if bidi != nil {
+			runNode = bidi.span(run)
 		}
 
 		children = append(children, PlacedNode{
@@ -669,6 +718,15 @@ func placeRichLine(runs []textRun, blockStyle document.Style, availWidth, lineSp
 		Size:     document.Size{Width: nodeWidth, Height: lineSpacing},
 		Children: children,
 	}
+}
+
+// identityOrder returns the indices 0..n-1.
+func identityOrder(n int) []int {
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	return order
 }
 
 // lineRunsWidth computes the total width of all runs in a line.

@@ -541,6 +541,11 @@ This is the only source of truth for field names, types, enums and patterns. The
           "type": "number",
           "description": "Additional letter spacing in points."
         },
+        "direction": {
+          "type": "string",
+          "enum": ["auto", "ltr", "rtl"],
+          "description": "Base direction of the paragraph. Takes effect only when the program sets a text shaper (template.WithShaper); otherwise ignored. Default \"auto\": from the first strong character. Does not change alignment: set \"align\": \"right\" for right-to-left text."
+        },
         "textIndent": {
           "$ref": "#/$defs/dimension",
           "description": "First-line text indent (e.g. \"24pt\", \"10mm\")."

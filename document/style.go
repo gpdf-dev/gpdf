@@ -1,6 +1,9 @@
 package document
 
-import "github.com/gpdf-dev/gpdf/pdf"
+import (
+	"github.com/gpdf-dev/gpdf/pdf"
+	"github.com/gpdf-dev/gpdf/pdf/font"
+)
 
 // Style holds the complete set of visual properties that can be applied to
 // a document node. It follows the CSS box model conventions: font, color,
@@ -24,6 +27,14 @@ type Style struct {
 	TextIndent     Value          // first-line indentation
 	TextDecoration TextDecoration // bitmask: underline, strikethrough, overline
 	VerticalAlign  VerticalAlign  // vertical alignment in table cells
+
+	// Direction is the base direction of a paragraph of text. It only
+	// takes effect when a text shaper is configured (see
+	// template.WithShaper); without one, text is drawn left to right as
+	// written. The zero value, DirectionAuto, takes the direction of the
+	// first strong character. Alignment does not follow the direction:
+	// right-to-left text is usually also set with AlignRight.
+	Direction TextDirection
 
 	// Box model
 	Margin  Edges
@@ -93,6 +104,21 @@ const (
 	AlignRight
 	// AlignJustify stretches text to fill the full width.
 	AlignJustify
+)
+
+// TextDirection is the base direction of a paragraph of text. It is the
+// direction type of [font.Shaper].
+type TextDirection = font.Direction
+
+const (
+	// DirectionAuto takes the paragraph direction from its first strong
+	// character (Unicode Bidi rules P2 and P3), left to right when there
+	// is none.
+	DirectionAuto TextDirection = font.DirectionAuto
+	// DirectionLTR sets a left-to-right paragraph.
+	DirectionLTR TextDirection = font.DirectionLTR
+	// DirectionRTL sets a right-to-left paragraph.
+	DirectionRTL TextDirection = font.DirectionRTL
 )
 
 // TextDecoration is a bitmask specifying text decoration lines.

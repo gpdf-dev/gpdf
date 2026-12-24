@@ -204,6 +204,7 @@ type SchemaStyle struct {
 	Underline     bool     `json:"underline,omitempty"`
 	Strikethrough bool     `json:"strikethrough,omitempty"`
 	LetterSpacing float64  `json:"letterSpacing,omitempty"`
+	Direction     string   `json:"direction,omitempty"`    // "auto", "ltr", "rtl"; needs WithShaper
 	TextIndent    string   `json:"textIndent,omitempty"`   // e.g. "24pt", "10mm"
 	Padding       string   `json:"padding,omitempty"`      // uniform, e.g. "10mm"
 	Paddings      []string `json:"paddings,omitempty"`     // per-edge [top, right, bottom, left]
@@ -495,6 +496,21 @@ func parseAlignOption(align string) TextOption {
 	}
 }
 
+// parseDirection converts a "direction" value to a text direction. It
+// reports false for an empty or unknown value, which leaves the direction
+// unset (auto).
+func parseDirection(dir string) (document.TextDirection, bool) {
+	switch strings.ToLower(dir) {
+	case "ltr":
+		return document.DirectionLTR, true
+	case "rtl":
+		return document.DirectionRTL, true
+	case "auto":
+		return document.DirectionAuto, true
+	}
+	return document.DirectionAuto, false
+}
+
 // applySchemaStyle converts a SchemaStyle to a slice of TextOption.
 func applySchemaStyle(ss *SchemaStyle) []TextOption {
 	if ss == nil {
@@ -526,6 +542,9 @@ func applySchemaStyle(ss *SchemaStyle) []TextOption {
 	}
 	if ss.LetterSpacing != 0 {
 		opts = append(opts, LetterSpacing(ss.LetterSpacing))
+	}
+	if d, ok := parseDirection(ss.Direction); ok {
+		opts = append(opts, Direction(d))
 	}
 	if ss.TextIndent != "" {
 		if v, err := parseValue(ss.TextIndent); err == nil {
