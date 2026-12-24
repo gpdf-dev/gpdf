@@ -1586,3 +1586,37 @@ func TestRenderLine(t *testing.T) {
 		t.Error("RenderLine should stroke")
 	}
 }
+
+func TestDecodePNGToRaw_KeepsColourOfTranslucentPixels(t *testing.T) {
+	// A PNG carries straight alpha, so a 50% red pixel is stored as red with
+	// alpha 128. The RGB stream must stay red: the alpha travels separately as
+	// the SMask, and premultiplying here applies it twice.
+	img := image.NewNRGBA(image.Rect(0, 0, 3, 1))
+	img.Set(0, 0, color.NRGBA{R: 255, G: 0, B: 0, A: 128})
+	img.Set(1, 0, color.NRGBA{R: 0, G: 255, B: 0, A: 64})
+	img.Set(2, 0, color.NRGBA{R: 0, G: 0, B: 255, A: 0})
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+
+	rgb, alpha, w, h, err := decodePNGToRaw(buf.Bytes())
+	if err != nil {
+		t.Fatalf("decodePNGToRaw error: %v", err)
+	}
+	if w != 3 || h != 1 {
+		t.Fatalf("dimensions = %dx%d, want 3x1", w, h)
+	}
+	if alpha == nil {
+		t.Fatal("expected non-nil alpha")
+	}
+	// The fully transparent pixel keeps black: premultiplied by zero alpha its
+	// colour is unrecoverable, and it is invisible once the SMask applies.
+	want := []byte{255, 0, 0, 0, 255, 0, 0, 0, 0}
+	for i := range want {
+		if d := int(rgb[i]) - int(want[i]); d > 1 || d < -1 {
+			t.Fatalf("rgb[%d] = %d, want %d; rgb stream = %v", i, rgb[i], want[i], rgb)
+		}
+	}
+}
